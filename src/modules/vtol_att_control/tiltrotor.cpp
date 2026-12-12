@@ -159,7 +159,10 @@ void Tiltrotor::update_transition_state()
 		_mc_throttle_weight = math::min(_mc_throttle_weight + _transition_dt / BACKTRANS_THROTTLE_UPRAMP_DUR_S, 1.0f);
 
 		// add minimum throttle for front transition
-		_thrust_transition = math::max(_thrust_transition, FRONTTRANS_THR_MIN);
+		//_thrust_transition = math::max(_thrust_transition, FRONTTRANS_THR_MIN);
+		const float ramp = math::constrain(_time_since_trans_start / _param_vt_f_trans_dur.get(), 0.f, 1.f);
+		const float thr_floor = FRONTTRANS_THR_MIN + ramp * (_param_vt_f_trans_thr.get() - FRONTTRANS_THR_MIN);
+		_thrust_transition = math::max(_thrust_transition, thr_floor);
 
 	} else if (_common_vtol_mode == mode::TRANSITION_TO_FW) {
 		// the plane is ready to go into fixed wing mode, tilt the rotors forward completely

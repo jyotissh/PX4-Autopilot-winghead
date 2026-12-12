@@ -1,0 +1,194 @@
+#!/bin/sh
+#
+# @name Custom Tandem Tilt-Wing 8 Motor
+#
+# @type VTOL Tiltrotor
+# @class VTOL
+#
+# @maintainer Xena Robotics
+#
+
+. ${R}etc/init.d/rc.vtol_defaults
+
+
+PX4_SIMULATOR=${PX4_SIMULATOR:=gz}
+PX4_GZ_WORLD=${PX4_GZ_WORLD:=default}
+
+param set-default MAV_TYPE 21
+param set-default VT_TYPE 1
+
+# Control Allocator Airframe - VTOL Tiltrotor
+param set-default CA_AIRFRAME 3
+
+############################################################################
+# ROTORS
+############################################################################
+
+param set-default CA_ROTOR_COUNT 8
+
+# assigning motors
+param set-default SIM_GZ_EC_FUNC1 101
+param set-default SIM_GZ_EC_FUNC2 102
+param set-default SIM_GZ_EC_FUNC3 103
+param set-default SIM_GZ_EC_FUNC4 104
+param set-default SIM_GZ_EC_FUNC5 105
+param set-default SIM_GZ_EC_FUNC6 106
+param set-default SIM_GZ_EC_FUNC7 107
+param set-default SIM_GZ_EC_FUNC8 108
+
+# act0: fore right outer, CCW
+param set-default CA_ROTOR0_PX  0.27964
+param set-default CA_ROTOR0_PY  0.94285
+param set-default CA_ROTOR0_PZ  0.37934
+param set-default CA_ROTOR0_KM  0.06
+# act1: fore right inner, CW
+param set-default CA_ROTOR1_PX  0.27964
+param set-default CA_ROTOR1_PY  0.47475
+param set-default CA_ROTOR1_PZ  0.37925
+param set-default CA_ROTOR0_KM -0.06
+# act2: fore left inner, CW
+param set-default CA_ROTOR2_PX  0.27978
+param set-default CA_ROTOR2_PY -0.47475
+param set-default CA_ROTOR2_PZ -0.37925
+param set-default CA_ROTOR0_KM -0.06
+# act3: fore left outer, CCW
+param set-default CA_ROTOR3_PX  0.27978
+param set-default CA_ROTOR3_PY -0.94285
+param set-default CA_ROTOR3_PZ  0.37925
+param set-default CA_ROTOR0_KM  0.06
+# act4: aft right outer, CCW
+param set-default CA_ROTOR4_PX -0.25469
+param set-default CA_ROTOR4_PY  0.74170
+param set-default CA_ROTOR4_PZ  0.25576
+param set-default CA_ROTOR0_KM  0.06
+# act5: aft right inner, CW
+param set-default CA_ROTOR5_PX -0.25469
+param set-default CA_ROTOR5_PY  0.27360
+param set-default CA_ROTOR5_PZ  0.26576
+param set-default CA_ROTOR0_KM -0.06
+# act6: aft left inner, CW
+param set-default CA_ROTOR6_PX -0.25469
+param set-default CA_ROTOR6_PY -0.27360
+param set-default CA_ROTOR6_PZ  0.22576
+param set-default CA_ROTOR0_KM -0.06
+# act7: aft left outer, CCW
+param set-default CA_ROTOR7_PX -0.25469
+param set-default CA_ROTOR7_PY -0.74170
+param set-default CA_ROTOR7_PZ 	0.25576
+param set-default CA_ROTOR0_KM  0.06
+
+param set-default CA_ROTOR0_TILT 1
+param set-default CA_ROTOR1_TILT 1
+param set-default CA_ROTOR2_TILT 1
+param set-default CA_ROTOR3_TILT 1
+param set-default CA_ROTOR4_TILT 1
+param set-default CA_ROTOR5_TILT 1
+param set-default CA_ROTOR6_TILT 1
+param set-default CA_ROTOR7_TILT 1
+
+
+############################################################################
+# TILT SERVOS
+############################################################################
+
+param set-default CA_SV_TL_COUNT 1
+param set-default CA_SV_TL0_CT 0
+
+param set-default SIM_GZ_SV_FUNC7 207
+
+param set-default SIM_GZ_SV_DIS7 0
+param set-default SIM_GZ_SV_MAXA7 96
+param set-default SIM_GZ_SV_MINA7 0
+
+############################################################################
+# CONTROL SURFACES
+############################################################################
+
+param set-default CA_SV_CS_COUNT 6
+
+param set-default CA_SV_CS0_TYPE 1
+param set-default CA_SV_CS1_TYPE 2
+param set-default CA_SV_CS2_TYPE 5
+param set-default CA_SV_CS3_TYPE 6
+param set-default CA_SV_CS4_TYPE 3
+param set-default CA_SV_CS5_TYPE 3
+
+param set-default SIM_GZ_SV_FUNC1 201
+param set-default SIM_GZ_SV_FUNC2 202
+param set-default SIM_GZ_SV_FUNC3 203
+param set-default SIM_GZ_SV_FUNC4 204
+param set-default SIM_GZ_SV_FUNC5 205
+param set-default SIM_GZ_SV_FUNC6 206
+
+param set-default SIM_GZ_SV_MINA1 -30
+param set-default SIM_GZ_SV_MINA2 -30
+param set-default SIM_GZ_SV_MINA3 -30
+param set-default SIM_GZ_SV_MINA4 -30
+param set-default SIM_GZ_SV_MINA5 -30
+param set-default SIM_GZ_SV_MINA6 -30
+
+param set-default SIM_GZ_SV_MAXA1  30
+param set-default SIM_GZ_SV_MAXA2  30
+param set-default SIM_GZ_SV_MAXA3  30
+param set-default SIM_GZ_SV_MAXA4  30
+param set-default SIM_GZ_SV_MAXA5  30
+param set-default SIM_GZ_SV_MAXA6  30
+
+
+############################################################################
+# CONTROL SURFACE EFFECTIVENESS
+############################################################################
+
+# Roll
+ param set-default CA_SV_CS0_TRQ_R -0.5
+ param set-default CA_SV_CS1_TRQ_R  0.5
+ param set-default CA_SV_CS2_TRQ_R -0.5
+ param set-default CA_SV_CS3_TRQ_R  0.5
+ param set-default CA_SV_CS4_TRQ_R  0.0
+ param set-default CA_SV_CS5_TRQ_R  0.0
+
+# Pitch (rear surfaces negative for tandem configuration)
+ param set-default CA_SV_CS0_TRQ_P  0.0
+ param set-default CA_SV_CS1_TRQ_P  0.0
+ param set-default CA_SV_CS2_TRQ_P  0.5
+ param set-default CA_SV_CS3_TRQ_P  0.5
+ param set-default CA_SV_CS4_TRQ_P  1.0
+ param set-default CA_SV_CS5_TRQ_P  1.0
+
+# Yaw
+ param set-default CA_SV_CS0_TRQ_Y  0.0
+ param set-default CA_SV_CS1_TRQ_Y  0.0
+ param set-default CA_SV_CS2_TRQ_Y  0.0
+ param set-default CA_SV_CS3_TRQ_Y  0.0
+ param set-default CA_SV_CS4_TRQ_Y  0.0
+ param set-default CA_SV_CS5_TRQ_Y  0.0
+
+############################################################################
+# PID Tuning
+############################################################################
+param set-default MC_PITCHRATE_P 0.4
+param set-default MC_PITCH_P 2
+param set-default MC_ROLLRATE_P 0.4
+param set-default MC_ROLL_P 2
+param set-default MC_YAWRATE_P 2
+param set-default MC_YAW_P 0.6
+param set-default MC_YAWRATE_K 0.826
+param set-default MC_YAWRATE_I 0.2
+
+############################################################################
+# Fixed winged parameters
+############################################################################
+param set-default FW_THR_IDLE 0.15
+param set-default FW_THR_MIN 0.15
+
+############################################################################
+# Fixed winged parameters
+############################################################################
+param set-default VT_F_TR_OL_TM 30.0
+param set-default FW_AIRSPD_STALL 36.0
+param set-default FW_AIRSPD_MIN 41.0
+param set-default FW_AIRSPD_TRIM 45.0
+param set-default FW_AIRSPD_MAX 60.0
+param set-default VT_ARSP_TRANS 36.0
+param set-default EKF2_ASPD_MAX 20
+
