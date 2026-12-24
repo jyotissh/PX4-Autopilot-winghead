@@ -192,8 +192,35 @@ if [ -n "${PX4_SIM_MODEL#*gz_}" ] && [ -z "${PX4_GZ_MODEL_NAME}" ]; then
 					--req "real_time_factor: ${PX4_SIM_SPEED_FACTOR}, max_step_size: ${MAX_STEP_SIZE}, gravity: {x: ${GZ_GRAVITY_X}, y: ${GZ_GRAVITY_Y}, z: ${GZ_GRAVITY_Z}}" > /dev/null 2>&1
 	fi
 
+	# Watch the model from a fixed position if specified
+	if [ -n "${PX4_GZ_CAMERA_POS}" ] && [ -z "${PX4_GZ_NO_FOLLOW}" ] && [ -z "${HEADLESS}" ]; then
+
+		camera_x=$(echo "${PX4_GZ_CAMERA_POS}" | awk -F',' '{print $1}')
+		camera_y=$(echo "${PX4_GZ_CAMERA_POS}" | awk -F',' '{print $2}')
+		camera_z=$(echo "${PX4_GZ_CAMERA_POS}" | awk -F',' '{print $3}')
+
+		echo "INFO  [init] Setting camera to watch ${MODEL_NAME_INSTANCE} from ${PX4_GZ_CAMERA_POS}"
+
+		# The GUI can still be starting
+		ATTEMPTS=10
+		while [ $ATTEMPTS -gt 0 ]; do
+			if ${gz_command} service -s /gui/move_to/pose --reqtype gz.msgs.GUICamera \
+					--reptype gz.msgs.Boolean --timeout 1000 \
+					--req "pose: {position: {x: ${camera_x:-0}, y: ${camera_y:-0}, z: ${camera_z:-1.7}}, orientation: {w: 1}}" \
+					2>&1 | grep -q "data: true"; then
+				break
+			fi
+			ATTEMPTS=$((ATTEMPTS-1))
+			sleep 1
+		done
+
+		# Turn to the model once the camera has moved
+		sleep 1
+		${gz_command} topic -t /gui/track -m gz.msgs.CameraTrack \
+				-p "track_mode: TRACK, track_target: {name: '${MODEL_NAME_INSTANCE}'}, track_pgain: 1.0"
+
 	# Set up camera to follow the model if requested
-	if [ -z "${PX4_GZ_NO_FOLLOW}" ]; then
+	elif [ -z "${PX4_GZ_NO_FOLLOW}" ]; then
 
 		echo "INFO  [init] Setting camera to follow ${MODEL_NAME_INSTANCE}"
 
@@ -202,9 +229,12 @@ if [ -n "${PX4_SIM_MODEL#*gz_}" ] && [ -z "${PX4_GZ_MODEL_NAME}" ]; then
 		follow_y=${PX4_GZ_FOLLOW_OFFSET_Y:--2.0}
 		follow_z=${PX4_GZ_FOLLOW_OFFSET_Z:-2.0}
 
+		# Follow a link or visual of the model instead of the model origin if specified
+		follow_target="${MODEL_NAME_INSTANCE}${PX4_GZ_FOLLOW_TARGET:+::${PX4_GZ_FOLLOW_TARGET}}"
+
 		# Set camera offset
 		${gz_command} topic -t /gui/track -m gz.msgs.CameraTrack \
-				-p "track_mode: FOLLOW, follow_target: {name: '${MODEL_NAME_INSTANCE}'},\
+				-p "track_mode: FOLLOW, follow_target: {name: '${follow_target}'},\
 				 follow_offset: {x: ${follow_x}, y: ${follow_y}, z: ${follow_z}}, follow_pgain: 1.0, track_pgain: 1.0"
 
 		echo "INFO  [init] Camera follow offset set to ${follow_x}, ${follow_y}, ${follow_z}"
