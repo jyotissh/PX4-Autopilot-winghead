@@ -48,6 +48,12 @@ using namespace matrix;
 #define BACKTRANS_THROTTLE_DOWNRAMP_DUR_S 0.5f
 #define BACKTRANS_THROTTLE_UPRAMP_DUR_S 0.5f
 
+// back transition with running motors (VT_BT_PWR_EN)
+static constexpr float BACKTRANS_BRAKING_PITCH_IDLE = 0.1f; // [rad] braking demand at which the rotors stop pulling forward
+static constexpr float BACKTRANS_SINK_RATE_MAX = 1.f; // [m/s] tilting runs at the full rate at this excess sink rate
+static constexpr float BACKTRANS_WINGBORNE_TILT = 0.85f; // fraction of the tilt range above which the rotors only pull forward
+static constexpr float BACKTRANS_EXIT_SPEED = 1.5f; // [m/s] ground speed at which the vehicle has stopped
+
 Tiltrotor::Tiltrotor(VtolAttitudeControl *attc) :
 	VtolType(attc)
 {
@@ -68,6 +74,13 @@ bool Tiltrotor::isFrontTransitionCompleted()
 bool Tiltrotor::isBackTransitionCompleted()
 {
 	const bool exit_backtransition_tilt_condition = _tilt_control <= (_param_vt_tilt_mc.get() + 0.01f);
+
+	if (_param_vt_bt_pwr_en.get() && _local_pos->v_xy_valid && _v_control_mode->flag_control_position_enabled
+	    && _time_since_trans_start < _param_vt_b_trans_dur.get()) {
+		// The transition brakes for the target position, so finish it there and not while still moving
+		return exit_backtransition_tilt_condition
+		       && Vector2f(_local_pos->vx, _local_pos->vy).norm() < BACKTRANS_EXIT_SPEED;
+	}
 
 	return exit_backtransition_tilt_condition && isBackTransitionSpeedOrTimeReached();
 }
@@ -180,6 +193,56 @@ void Tiltrotor::update_transition_state()
 		// if this is not then then there is race condition where the fw rate controller still publishes a zero sample throttle after transition
 		_v_att_sp->thrust_body[0] = _thrust_transition;
 
+	} else if (_common_vtol_mode == mode::TRANSITION_TO_MC && _param_vt_bt_pwr_en.get()) {
+
+		// Tilt the rotors back slowly with the motors running, the front transition in reverse.
+		// If the wing tilts with the rotors its lift increases, so while the wing carries the vehicle only tilt as far as
+		// it takes to follow the vertical velocity setpoint. Once the wing stalls the vehicle sinks and the tilt continues
+		// at the full rate, as it does when the rotors carry the vehicle or the maximum duration has passed.
+		float tilt_rate_scale = 1.f;
+
+		if (_v_control_mode->flag_control_climb_rate_enabled
+		    && _local_pos->v_z_valid && PX4_ISFINITE(_local_pos_sp->vz) && _tilt_control > _param_vt_tilt_trans.get()
+		    && _time_since_trans_start < _param_vt_b_trans_dur.get()) {
+			const float sink_rate_excess = _local_pos->vz - _local_pos_sp->vz;
+			tilt_rate_scale = math::interpolate(sink_rate_excess, 0.f, BACKTRANS_SINK_RATE_MAX, 0.f, 1.f);
+		}
+
+		const float tilt_rate = (_param_vt_tilt_fw.get() - _param_vt_tilt_mc.get()) / _param_vt_bt_tilt_dur.get();
+		_tilt_control = math::max(_tilt_control - tilt_rate_scale * tilt_rate * _transition_dt, _param_vt_tilt_mc.get());
+
+		// Rotors tilted further forward than in the front transition can't hold the vehicle, hand over to the
+		// multicopter controllers until the tilt of the front transition is reached
+		const float mc_weight = (_param_vt_tilt_fw.get() > _param_vt_tilt_trans.get()) ?
+					math::interpolate(_tilt_control, _param_vt_tilt_trans.get(), _param_vt_tilt_fw.get(), 1.f, 0.f) : 1.f;
+		_mc_roll_weight = mc_weight;
+		_mc_pitch_weight = mc_weight;
+		_mc_yaw_weight = mc_weight;
+		_mc_throttle_weight = 1.f;
+
+		// The transition flight task tracks the deceleration that stops the vehicle at the target position, its pitch
+		// setpoint is the braking demand. While the wing carries the vehicle pitch can't brake, so reduce the throttle
+		// with the demand instead. The altitude controller thrust accelerates the vehicle while the rotors point forward,
+		// so only blend it in once they carry part of the weight.
+		// Without the flight task (no altitude control) brake as much as possible.
+		const float braking_demand = _v_control_mode->flag_control_climb_rate_enabled ?
+					     Eulerf(Quatf(_mc_virtual_att_sp->q_d)).theta() : BACKTRANS_BRAKING_PITCH_IDLE;
+		const float decelerating_thrust = math::interpolate(braking_demand, 0.f, BACKTRANS_BRAKING_PITCH_IDLE,
+						  _last_thr_in_fw_mode, 0.f);
+		const float wingborne_tilt = math::lerp(_param_vt_tilt_mc.get(), _param_vt_tilt_fw.get(), BACKTRANS_WINGBORNE_TILT);
+		const float hover_fraction = math::interpolate(_tilt_control, _param_vt_tilt_mc.get(), wingborne_tilt, 1.f, 0.f);
+		_thrust_transition = math::lerp(decelerating_thrust, _thrust_transition, hover_fraction);
+
+		// brake with the attitude only with the handover, it changes the lift at high speed
+		if (_v_control_mode->flag_control_climb_rate_enabled) {
+			const Eulerf mc_attitude_setpoint_euler(Quatf(_mc_virtual_att_sp->q_d));
+			roll_body = math::lerp(roll_body, mc_attitude_setpoint_euler.phi(), mc_weight);
+			pitch_body = mc_weight * mc_attitude_setpoint_euler.theta();
+
+		} else {
+			roll_body *= 1.f - mc_weight;
+		}
+
 	} else if (_common_vtol_mode == mode::TRANSITION_TO_MC) {
 
 		// tilt rotors back once motors are idle
@@ -287,6 +350,7 @@ void Tiltrotor::fill_actuator_outputs()
 		if (_param_vt_fw_difthr_en.get() & static_cast<int32_t>(VtFwDifthrEnBits::YAW_BIT)) {
 			_torque_setpoint_0->xyz[2] = _vehicle_torque_setpoint_virtual_fw->xyz[2] * _param_vt_fw_difthr_s_y.get() ;
 		}
+
 		if (_param_vt_fw_difthr_en.get() & static_cast<int32_t>(VtFwDifthrEnBits::PITCH_BIT)) {
 			_torque_setpoint_0->xyz[1] = _vehicle_torque_setpoint_virtual_fw->xyz[1] * _param_vt_fw_difthr_s_p.get();
 		}

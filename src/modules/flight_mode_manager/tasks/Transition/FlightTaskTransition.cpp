@@ -44,6 +44,7 @@ FlightTaskTransition::FlightTaskTransition()
 	param_get(param_find("FW_PSP_OFF"), &_param_fw_psp_off);
 	param_get(param_find("VT_B_DEC_I"), &_param_vt_b_dec_i);
 	param_get(param_find("VT_B_DEC_MSS"), &_param_vt_b_dec_mss);
+	param_get(param_find("VT_BT_PWR_EN"), &_param_vt_bt_pwr_en);
 }
 
 bool FlightTaskTransition::activate(const trajectory_setpoint_s &last_setpoint)
@@ -97,6 +98,10 @@ bool FlightTaskTransition::update()
 		const Vector2f velocity_xy{_velocity};
 		horizontal_acceleration_direction = -velocity_xy.unit_or_zero();
 
+		if (_param_vt_bt_pwr_en) {
+			_velocity_setpoint(2) += computeBackTransitionAltitudeCorrection();
+		}
+
 	} else {
 		// Forward transition: use heading direction
 		horizontal_acceleration_direction = Dcm2f(_yaw) * Vector2f(-1.0f, 0.0f);
@@ -104,9 +109,56 @@ bool FlightTaskTransition::update()
 
 	_acceleration_setpoint.xy() = tanf(tilt_setpoint) * CONSTANTS_ONE_G * horizontal_acceleration_direction;
 
+	if (!_sub_vehicle_status.get().in_transition_to_fw && _param_vt_bt_pwr_en) {
+		_acceleration_setpoint.xy() += computeBackTransitionSteeringAcceleration();
+	}
+
 	_yaw_setpoint = NAN;
 	_yawspeed_setpoint = 0.f;
 	return ret;
+}
+
+float FlightTaskTransition::computeBackTransitionAltitudeCorrection() const
+{
+	const vehicle_local_position_s &local_position = _sub_vehicle_local_position.get();
+	const position_setpoint_s &target = _sub_position_sp_triplet.get().current;
+
+	if (!target.valid || !PX4_ISFINITE(target.alt) || !local_position.z_global || !PX4_ISFINITE(_position(2))) {
+		return 0.f;
+	}
+
+	const float altitude_error = target.alt - (local_position.ref_alt - _position(2));
+	return -math::constrain(kAltitudeGain * altitude_error, -kAltitudeCorrectionMax, kAltitudeCorrectionMax);
+}
+
+Vector2f FlightTaskTransition::computeBackTransitionSteeringAcceleration() const
+{
+	const Vector2f position_xy{_position};
+	const Vector2f velocity_xy{_velocity};
+	const position_setpoint_s &target = _sub_position_sp_triplet.get().current;
+
+	if (!target.valid || !_sub_vehicle_local_position.get().xy_global
+	    || !position_xy.isAllFinite() || !velocity_xy.isAllFinite()) {
+		return Vector2f{};
+	}
+
+	Vector2f target_local;
+	_geo_projection.project(target.lat, target.lon, target_local(0), target_local(1));
+
+	const Vector2f direction_to_target = (target_local - position_xy).unit_or_zero();
+	const Vector2f velocity_direction = velocity_xy.unit_or_zero();
+
+	if (direction_to_target.dot(velocity_direction) <= 0.f) {
+		return Vector2f{}; // passed the target, only brake
+	}
+
+	// component of the direction to the target perpendicular to the velocity, only turns the velocity vector
+	const Vector2f lateral = direction_to_target - direction_to_target.dot(velocity_direction) * velocity_direction;
+	const Vector2f acceleration = kSteeringGain * velocity_xy.norm() * lateral;
+	const float acceleration_norm = acceleration.norm();
+
+	return (acceleration_norm > kSteeringAccelerationMax) ? Vector2f(acceleration * (kSteeringAccelerationMax /
+			acceleration_norm)) : acceleration;
 }
 
 float FlightTaskTransition::computeBackTransitionTiltSetpoint()

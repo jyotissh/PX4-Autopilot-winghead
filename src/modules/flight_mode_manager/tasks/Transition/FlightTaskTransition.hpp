@@ -64,6 +64,10 @@ private:
 	static constexpr float kVerticalVelocityTimeConstant = 2.0f;
 	static constexpr float kDecelerationIntegratorLimit = 0.3f;
 	static constexpr float kAccelerationFilterTimeConstant = 0.05f;
+	static constexpr float kAltitudeGain = 1.f; ///< [1/s] vertical velocity per meter of altitude error
+	static constexpr float kAltitudeCorrectionMax = 1.f; ///< [m/s]
+	static constexpr float kSteeringGain = 1.f; ///< [1/s] turn rate per radian between velocity and direction to the target
+	static constexpr float kSteeringAccelerationMax = 1.f; ///< [m/s^2]
 
 	uORB::SubscriptionData<vehicle_status_s> _sub_vehicle_status{ORB_ID(vehicle_status)};
 	uORB::SubscriptionData<position_setpoint_triplet_s> _sub_position_sp_triplet{ORB_ID(position_setpoint_triplet)};
@@ -71,10 +75,21 @@ private:
 	float _param_fw_psp_off{0.f};
 	float _param_vt_b_dec_i{0.f};
 	float _param_vt_b_dec_mss{0.f};
+	int32_t _param_vt_bt_pwr_en{0};
 
 	AlphaFilter<float> _vel_z_filter{kVerticalVelocityTimeConstant};
 	AlphaFilter<matrix::Vector2f> _accel_filter{kAccelerationFilterTimeConstant};
 	float _decel_error_bt_int{0.f}; ///< Backtransition deceleration error integrator value
 
 	float computeBackTransitionTiltSetpoint();
+
+	/**
+	 * @return vertical velocity (down positive) that brings the vehicle to the altitude of the current position setpoint
+	 */
+	float computeBackTransitionAltitudeCorrection() const;
+
+	/**
+	 * @return horizontal acceleration perpendicular to the velocity that turns the vehicle towards the target position
+	 */
+	matrix::Vector2f computeBackTransitionSteeringAcceleration() const;
 };
